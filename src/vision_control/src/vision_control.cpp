@@ -63,9 +63,9 @@ static const char * typeName(TargetType t)
 {
   switch (t)
   {
-    case TargetType::Pending: return "PENDING";
-    case TargetType::Active:  return "ACTIVE";
-    case TargetType::Off:     return "OFF";
+    case TargetType::Pending: return "Pending";
+    case TargetType::Active:  return "Active";
+    case TargetType::Off:     return "Off";
     default:                  return "UNKNOWN";
   }
 }
@@ -153,9 +153,7 @@ static int countPlateBars(const cv::Mat & gray, const cv::Point2f & center, floa
   if (center_val < 0.0 || center_val > PLATE_MAX_GRAY) return 0;
 
   const float d = BAR_SAMPLE_RATIO * radius;
-  const cv::Point2f dirs[4] = {
-    radial, cv::Point2f(-radial.x, -radial.y),
-    tangent, cv::Point2f(-tangent.x, -tangent.y)};
+  const cv::Point2f dirs[4] ={radial, cv::Point2f(-radial.x, -radial.y),tangent, cv::Point2f(-tangent.x, -tangent.y)};
 
   int n = 0;
   for (const auto & u : dirs)
@@ -213,13 +211,12 @@ static DetectionResult detectTargets(const cv::Mat & bgr, bool blue)
   {
     if (i == hub) continue;
 
-    const int plate_bars = countPlateBars(
-      gray, cand[i].center, cand[i].radius, cand[hub].center);
+    const int plate_bars = countPlateBars(gray, cand[i].center, cand[i].radius, cand[hub].center);
     if (plate_bars < BAR_MIN_COUNT) continue;
 
     Target t = cand[i];
     t.bars = countBars(bgr, t.center, t.radius, blue);
-    t.type = (t.bars >= 3) ? TargetType::Pending
+    t.type = (t.bars == 4) ? TargetType::Pending
             : (t.bars == 2) ? TargetType::Active
                             : TargetType::Off;
     result.targets.push_back(t);
@@ -245,9 +242,7 @@ static void drawTargets(cv::Mat & img, const std::vector<Target> & targets)
     cv::rectangle(img, box, color, 2, cv::LINE_AA);
 
     char text[80];
-    std::snprintf(
-      text, sizeof(text), "%s (%.0f,%.0f)", typeName(t.type),
-      t.center.x, t.center.y);
+    std::snprintf(text, sizeof(text), "%s (%.0f,%.0f)", typeName(t.type),t.center.x, t.center.y);
     cv::putText(img, text, cv::Point(box.x, std::max(14, box.y - 5)),cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv::LINE_AA);
   }
 }
@@ -267,6 +262,7 @@ public:
     });
     vision_publisher_ = create_publisher<robomini_interfaces::msg::VisionToGimbal>("/vision_to_gimbal", rclcpp::QoS(10));
     gimbal_subscription_ = create_subscription<robomini_interfaces::msg::GimbalToVision>("/gimbal_to_vision", rclcpp::SensorDataQoS(),[this](const robomini_interfaces::msg::GimbalToVision::ConstSharedPtr msg)
+    /*旧思路回调错了。想用回调调用检测，应该写在图像的订阅回调里面。但是回调最好不做检测，容易堵塞订阅造成图像更新延迟。*/
     {
       {
         std::lock_guard<std::mutex> lock(gimbal_mutex_);
@@ -279,9 +275,7 @@ public:
       float target_pitch = 0.f;
       {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
-        if (has_target_ &&
-            std::chrono::steady_clock::now() - last_target_time_ >
-            std::chrono::milliseconds(300))
+        if (has_target_ && std::chrono::steady_clock::now() - last_target_time_ > std::chrono::milliseconds(300))
         {
           has_target_ = false;
           fire_ready_ = false;
@@ -309,7 +303,7 @@ public:
   {
     std::lock_guard<std::mutex> lock(image_mutex_);
     auto msg = latest_image_;
-    latest_image_.reset();
+    latest_image_.reset();//用指针指图，转移指针后立马用 .reset()释放指针数值，确保下一次take_latest_image()调用时不会重复使用旧图像，避免控制失衡
     return msg;
   }
 
@@ -335,9 +329,7 @@ public:
   {
     std::lock_guard<std::mutex> lock(cmd_mutex_);
     fire_ready_ = false;
-    if (has_target_ &&
-        std::chrono::steady_clock::now() - last_target_time_ >
-        std::chrono::milliseconds(300))
+    if (has_target_ && std::chrono::steady_clock::now() - last_target_time_ > std::chrono::milliseconds(300))
     {
       has_target_ = false;
     }
